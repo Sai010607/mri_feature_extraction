@@ -59,6 +59,31 @@ class SegmentationRecord:
     status: str
 
 
+@dataclass(frozen=True)
+class ScanIdentity:
+    """Longitudinal identifiers for one scan (one FreeSurfer subject directory)."""
+
+    participant_id: str
+    scan_id: str
+    visit: str = ""
+    acquisition_date: str = ""
+    #: How participant_id was obtained: manifest | regex | folder_name_fallback.
+    source: str = "folder_name_fallback"
+
+
+@dataclass
+class FailureRecord:
+    """One failed (or flagged) extraction, for extraction_failures.csv."""
+
+    subject_id: str
+    group: str
+    roi: str
+    family: str
+    failure_type: str
+    reason: str
+    severity: str = "ERROR"  # ERROR (no features) | WARNING (features kept, but note it)
+
+
 @dataclass
 class SubjectResult:
     """Everything produced by processing one subject."""
@@ -71,3 +96,10 @@ class SubjectResult:
     n_rois_found: int = 0
     error: Optional[str] = None
     elapsed_seconds: float = 0.0
+    identity: Optional[ScanIdentity] = None
+    #: PyRadiomics family: {roi: {pyradiomics_feature_key: value}} (only when enabled).
+    radiomics: Dict[str, Dict[str, Optional[float]]] = field(default_factory=dict)
+    radiomics_enabled: bool = False
+    #: {'image': intensity volume used, 'n_bins': {roi: estimated grey-level bins}}
+    radiomics_info: Dict[str, object] = field(default_factory=dict)
+    failures: List[FailureRecord] = field(default_factory=list)

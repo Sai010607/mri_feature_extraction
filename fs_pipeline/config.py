@@ -188,6 +188,74 @@ FEATURE_NAME_SUFFIXES: List[str] = sorted(_ALL_FEATURE_NAMES, key=len, reverse=T
 METADATA_COLUMNS: List[str] = ["Age", "Sex", "MMSE", "Diagnosis", "Scanner", "AcquisitionDate"]
 
 # ---------------------------------------------------------------------------
+# Scan identity (participant / scan / visit) -- see identity.py
+# ---------------------------------------------------------------------------
+
+#: ADNI participant ID ("PTID"), e.g. 002_S_0295. Searched anywhere in the
+#: subject folder name. Override per scan with --scan-manifest.
+PARTICIPANT_ID_REGEX: str = r"(\d{3}_S_\d{4})"
+
+#: Visit code, e.g. bl, sc, m06, m12, y2, v03 -- delimited by _ - . or string ends.
+VISIT_REGEX: str = r"(?:^|[_\-.])(bl|sc|scmri|init|m\d{2,3}|y\d{1,2}|v\d{1,3})(?=$|[_\-.])"
+
+#: Acquisition date in the folder name: YYYY-MM-DD, YYYY_MM_DD or YYYYMMDD.
+DATE_REGEX: str = r"((?:19|20)\d{2})[-_]?(0[1-9]|1[0-2])[-_]?(0[1-9]|[12]\d|3[01])"
+
+#: Columns that identify one scan in the unified outputs (merge keys,
+#: together with ROI in the long table).
+SCAN_KEY_COLUMNS: List[str] = ["ParticipantID", "ScanID", "Visit"]
+
+# ---------------------------------------------------------------------------
+# Feature provenance / descriptions (feature_metadata.csv)
+# ---------------------------------------------------------------------------
+
+FAMILY_FS_STATS = "freesurfer_morphometry"
+FAMILY_FS_VOXEL = "freesurfer_voxel"
+FAMILY_RADIOMICS = "pyradiomics"
+
+FEATURE_DESCRIPTIONS: Dict[str, str] = {
+    # aseg.stats
+    "NVoxels": "Number of voxels in the segmentation label (aseg.stats).",
+    "Volume_mm3": "Structure volume in mm^3 as reported by FreeSurfer (aseg.stats).",
+    "normMean": "Mean norm.mgz intensity inside the structure (aseg.stats).",
+    "normStdDev": "Standard deviation of norm.mgz intensity inside the structure (aseg.stats).",
+    "normMin": "Minimum norm.mgz intensity inside the structure (aseg.stats).",
+    "normMax": "Maximum norm.mgz intensity inside the structure (aseg.stats).",
+    "normRange": "Range (max - min) of norm.mgz intensity inside the structure (aseg.stats).",
+    # aparc.stats
+    "NumVert": "Number of surface vertices in the parcel (aparc.stats).",
+    "SurfArea": "White-surface area of the parcel in mm^2 (aparc.stats).",
+    "GrayVol": "Grey-matter volume of the parcel in mm^3 (aparc.stats).",
+    "ThickAvg": "Mean cortical thickness in mm (aparc.stats).",
+    "ThickStd": "Standard deviation of cortical thickness in mm (aparc.stats).",
+    "MeanCurv": "Integrated rectified mean curvature (aparc.stats).",
+    "GausCurv": "Integrated rectified Gaussian curvature (aparc.stats).",
+    "FoldInd": "Folding index (aparc.stats).",
+    "CurvInd": "Intrinsic curvature index (aparc.stats).",
+    # voxel family (computed here with nibabel)
+    "vox_NVoxels": "Voxel count of the label in the segmentation volume.",
+    "vox_Volume_mm3": "Voxel count x voxel volume (mm^3), recomputed from the segmentation volume.",
+    "vox_Mean": "Mean intensity inside the ROI.",
+    "vox_Std": "Population standard deviation (ddof=0) of intensity inside the ROI.",
+    "vox_Min": "Minimum intensity inside the ROI.",
+    "vox_Max": "Maximum intensity inside the ROI.",
+    "vox_Median": "Median intensity inside the ROI.",
+    "vox_P5": "5th percentile of intensity inside the ROI.",
+    "vox_P95": "95th percentile of intensity inside the ROI.",
+    "vox_Skewness": "Skewness of the ROI intensity distribution.",
+    "vox_Kurtosis": "Excess (Fisher) kurtosis of the ROI intensity distribution.",
+    "vox_CentroidX": "ROI centroid, scanner-RAS x (mm).",
+    "vox_CentroidY": "ROI centroid, scanner-RAS y (mm).",
+    "vox_CentroidZ": "ROI centroid, scanner-RAS z (mm).",
+    "vox_BBoxDX_mm": "Bounding-box extent along voxel axis 0 (mm).",
+    "vox_BBoxDY_mm": "Bounding-box extent along voxel axis 1 (mm).",
+    "vox_BBoxDZ_mm": "Bounding-box extent along voxel axis 2 (mm).",
+}
+
+#: Default PyRadiomics + alignment configuration shipped with the package.
+DEFAULT_RADIOMICS_CONFIG: Path = Path(__file__).with_name("configs") / "radiomics_default.yaml"
+
+# ---------------------------------------------------------------------------
 # Runtime configuration
 # ---------------------------------------------------------------------------
 
@@ -204,6 +272,13 @@ class PipelineConfig:
     compute_voxel_features: bool = True
     metadata_csv: Optional[Path] = None
     log_level: str = "INFO"
+    enable_pyradiomics: bool = False
+    radiomics_config: Path = DEFAULT_RADIOMICS_CONFIG
+    scan_manifest: Optional[Path] = None
+    #: Loaded radiomics configuration (filled by pipeline.main / run_pipeline).
+    radiomics_settings: Optional[dict] = None
+    #: Parsed --scan-manifest ({ScanID: {ParticipantID, Visit, AcquisitionDate}}).
+    scan_manifest_data: Optional[dict] = None
 
     @property
     def wide_csv(self) -> Path:
@@ -228,6 +303,18 @@ class PipelineConfig:
     @property
     def segmented_regions_dir(self) -> Path:
         return self.output_dir / "segmented_regions"
+
+    @property
+    def feature_metadata_csv(self) -> Path:
+        return self.output_dir / "feature_metadata.csv"
+
+    @property
+    def extraction_failures_csv(self) -> Path:
+        return self.output_dir / "extraction_failures.csv"
+
+    @property
+    def extraction_config_yaml(self) -> Path:
+        return self.output_dir / "extraction_config.yaml"
 
     @property
     def log_file(self) -> Path:
