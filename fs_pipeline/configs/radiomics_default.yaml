@@ -1,0 +1,113 @@
+# =============================================================================
+# PyRadiomics extraction configuration for the unified MRI feature pipeline
+# =============================================================================
+# Used only with `--enable-pyradiomics`. Copy this file, edit it, and pass it
+# with `--radiomics-config my_params.yaml`. The exact file contents used for a
+# run are copied into <output-dir>/extraction_config.yaml.
+#
+# Two sections:
+#   pipeline:    image selection and image/mask alignment checks done by THIS
+#                pipeline before PyRadiomics is called.
+#   pyradiomics: passed unchanged to radiomics.featureextractor.
+#                RadiomicsFeatureExtractor (official PyRadiomics parameter
+#                format: imageType / featureClass / setting). It is validated
+#                against PyRadiomics' own schema at start-up.
+# =============================================================================
+
+pipeline:
+  # Intensity image, searched in order inside <subject>/mri/. The first one
+  # that exists is used for every ROI of that scan, and its name is recorded.
+  #   norm.mgz  - bias-field corrected (N3/N4), skull-stripped, white matter
+  #               normalised to 110. It is the same volume FreeSurfer uses for
+  #               the aseg.stats normMean/normStdDev columns and the existing
+  #               voxel-family features, so all intensity-based families
+  #               describe the same image. It shares the voxel grid of
+  #               aseg.mgz / aparc+aseg.mgz, so no resampling is needed.
+  #   nu.mgz / T1.mgz / orig.mgz - fallbacks, in decreasing preprocessing.
+  # Segmentation volumes (aseg.mgz, aparc+aseg.mgz) are NEVER accepted here:
+  # texture computed from a label map would be meaningless.
+  image_candidates: [norm.mgz, nu.mgz, T1.mgz, orig.mgz]
+
+  geometry:
+    # Image and mask must describe the same voxels in physical space:
+    # identical array shape, voxel spacing, orientation (axis codes) and
+    # vox->RAS affine. Equal shapes alone are NOT accepted as proof.
+    spacing_tolerance_mm: 1.0e-4     # max |spacing difference| per axis
+    affine_tolerance_mm: 1.0e-3      # max |difference| of any affine entry
+    # What to do when the checks fail:
+    #   fail          - (default) record GEOMETRY_MISMATCH in QC, no features.
+    #   resample_mask - nearest-neighbour resample the mask onto the image
+    #                   grid (labels are never interpolated) and record a
+    #                   MASK_RESAMPLED warning. Use only when you know the two
+    #                   volumes come from the same session/registration.
+    on_mismatch: fail
+
+  # ROIs with fewer voxels are skipped and reported (ROI_TOO_SMALL). Below one
+  # 3x3x3 neighbourhood, GLCM/GLSZM/NGTDM statistics are dominated by edge
+  # voxels and are not reproducible. All 23 FreeSurfer ROIs are far larger in
+  # real data (smallest: corpus callosum segments, ~150+ voxels).
+  min_roi_voxels: 27
+
+  # Refuse images whose voxels only take the values {0, 1}: that is a mask,
+  # not an MRI, and texture computed from it would be meaningless.
+  reject_binary_image: true
+
+pyradiomics:
+  imageType:
+    # Original image features only (default). Filtered images multiply the
+    # feature count (Wavelet: x8, LoG: x number of sigmas) and the multiple-
+    # comparison burden; enable deliberately.
+    Original: {}
+    # Wavelet: {}
+    # LoG:
+    #   sigma: [1.0, 2.0, 3.0]   # mm; must be < ROI size
+
+  featureClass:
+    # Empty list = every non-deprecated feature of the class.
+    firstorder: []
+    shape: []       # computed from the mask geometry only
+    glcm: []
+    glrlm: []
+    glszm: []
+    gldm: []
+    ngtdm: []
+
+  setting:
+    # Fixed bin WIDTH (not a fixed bin count) keeps one grey level meaning
+    # the same intensity interval in every scan, which is what makes texture
+    # comparable across subjects once intensities share a reference scale.
+    # norm.mgz is stored as integers 0-255 with WM at 110; cortical/
+    # subcortical grey-matter ROIs typically span ~40-80 units, so a width of
+    # 2 gives roughly 20-40 bins (PyRadiomics recommends ~30-130). The QC
+    # report prints the estimated bin count per ROI so this can be checked
+    # on your own data. Values below 1 are meaningless for integer data.
+    binWidth: 2
+
+    # No per-image z-scoring. norm.mgz is already normalised by FreeSurfer to
+    # a common white-matter reference; z-scoring each image again would
+    # re-scale every scan differently and change first-order features. (It
+    # also never uses information from other scans, so it cannot leak.)
+    normalize: false
+
+    # No resampling. FreeSurfer's conformed space is already 1 mm isotropic
+    # 256^3 for every scan, so features are computed on a common grid.
+    # If you feed non-conformed images, uncomment to resample to isotropic:
+    # resampledPixelSpacing: [1.0, 1.0, 1.0]
+    interpolator: sitkBSpline        # used only if resampling is enabled
+
+    # Full 3D extraction (texture matrices over 13 3D directions).
+    force2D: false
+
+    # Masks are built as binary {0,1} images per ROI, so the label is 1.
+    label: 1
+
+    # PyRadiomics' own image/mask geometry check (mm). The pipeline has
+    # already verified alignment; this is a second safety net.
+    geometryTolerance: 1.0e-4
+    # Never let PyRadiomics silently resample a misaligned mask.
+    correctMask: false
+
+    minimumROIDimensions: 2
+    # Adds diagnostics_* entries (versions, voxel counts); the pipeline uses
+    # them for QC and does NOT put them in the feature tables.
+    additionalInfo: true

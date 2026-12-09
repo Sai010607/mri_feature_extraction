@@ -40,15 +40,20 @@ ASEG_STRUCT_NAMES = {
 }
 
 
-def _label_volumes(seed: int):
-    """Place a distinct 2x2x2 block for every ROI so each is non-empty and non-overlapping."""
-    aseg = np.zeros(SHAPE, dtype=np.uint8)
-    aparc = np.zeros(SHAPE, dtype=np.int32)
+def _label_volumes(seed: int, scale: int = 1):
+    """Place a distinct cubic block for every ROI so each is non-empty and non-overlapping.
+
+    ``scale`` multiplies the grid and every block (scale=2: 48^3 grid, 64-216 voxel ROIs,
+    large enough for texture features)."""
+    shape = tuple(n * scale for n in SHAPE)
+    aseg = np.zeros(shape, dtype=np.uint8)
+    aparc = np.zeros(shape, dtype=np.int32)
     rng = np.random.default_rng(seed)
-    corners = [(x, y, z) for x in range(0, 22, 4) for y in range(0, 22, 4) for z in range(0, 22, 8)]
+    corners = [(x * scale, y * scale, z * scale)
+               for x in range(0, 22, 4) for y in range(0, 22, 4) for z in range(0, 22, 8)]
     for i, name in enumerate(config.ALL_ROI_NAMES):
         x, y, z = corners[i]
-        size = int(rng.integers(2, 4))
+        size = int(rng.integers(2, 4)) * scale
         block = (slice(x, x + size), slice(y, y + size), slice(z, z + size))
         if name in config.ASEG_SEGIDS:
             aseg[block] = config.ASEG_SEGIDS[name]
@@ -69,14 +74,15 @@ def make_subject(
     write_volumes: bool = True,
     drop_aseg_rows: Optional[set] = None,
     wrong_intensity_shape: bool = False,
+    scale: int = 1,
 ) -> Path:
     subj = root / group / subject_id
     (subj / "mri").mkdir(parents=True, exist_ok=True)
     (subj / "stats").mkdir(parents=True, exist_ok=True)
 
-    aseg, aparc = _label_volumes(seed)
+    aseg, aparc = _label_volumes(seed, scale)
     rng = np.random.default_rng(1000 + seed)
-    norm = rng.normal(100.0, 15.0, size=SHAPE).astype(np.float32)
+    norm = rng.normal(100.0, 15.0, size=aseg.shape).astype(np.float32)
     if wrong_intensity_shape:
         norm = norm[:-2]
 

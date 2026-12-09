@@ -16,8 +16,13 @@ segmentation      Per-ROI binary NIfTI mask export.
 dataset           Subject discovery and wide/long tabular assembly.
 qc                QC report, missing-value report, segmentation summary.
 pipeline          CLI entry point and multiprocessing orchestration.
+identity          Participant / scan / visit identifiers (longitudinal keys).
+radiomics_features PyRadiomics extraction with image/mask geometry verification.
+unified           Harmonisation + key-based merge of all feature families.
 """
+
+__version__ = "2.0.0"
 
 from .pipeline import main
 
-__all__ = ["main"]
+__all__ = ["main", "__version__"]
